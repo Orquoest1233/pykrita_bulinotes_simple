@@ -469,7 +469,7 @@ class BuliNotesDocker(DockWidget):
         self.list_widget.blockSignals(True)
         item = self.list_widget.takeItem(from_row)
 
-        item_id = item.data(ROLE_ID)
+        item_id = item.data(ROLE_ID) or str(uuid.uuid4())
         color   = item.data(ROLE_COLOR)
         text    = item.text()
         state   = item.checkState()
@@ -551,7 +551,11 @@ class BuliNotesDocker(DockWidget):
             QMessageBox.No,
         )
         if reply == QMessageBox.Yes:
-            self.list_widget.clear()
+            self.list_widget.blockSignals(True)
+            try:
+                self.list_widget.clear()
+            finally:
+                self.list_widget.blockSignals(False)
             self.schedule_save()
 
     def update_selected_color(self):
