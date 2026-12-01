@@ -86,7 +86,8 @@ class BuliNotesDocker(DockWidget):
         self.current_doc = None
         self._pending_doc = None
         self._loading = False
-        self._suppress_color_save = False
+        self._reapplying_style = False     # evita recursión al reaplicar estilo
+        self._annotation_corrupt = False# ← nuevo
         
 
         # --- Guardado diferido (debounce) ---
@@ -420,13 +421,16 @@ class BuliNotesDocker(DockWidget):
         """
         if self._loading:
             return
-        if self._suppress_color_save:
-            return
+        if self._reapplying_style:
+            return  # estamos dentro de _apply_item_style, evita bucle
 
-        # Reaplicar estilo con el estado actual del checkbox
-        is_done = item.checkState() == Qt.Checked
-        color_hex = item.data(ROLE_COLOR)
-        self._apply_item_style(item, color_hex, is_done)
+        self._reapplying_style = True
+        try:
+            is_done = item.checkState() == Qt.Checked
+            color_hex = item.data(ROLE_COLOR)
+            self._apply_item_style(item, color_hex, is_done)
+        finally:
+            self._reapplying_style = False
 
         self.schedule_save()
 
@@ -545,13 +549,10 @@ class BuliNotesDocker(DockWidget):
         color_hex = color.name().lower() if color else None
         is_done = current_item.checkState() == Qt.Checked
 
-        self._suppress_color_save = True
-        self.list_widget.blockSignals(True)
+        self._reapplying_style = True
         try:
-            # Reaplicar estilo completo preservando el tachado
             self._apply_item_style(current_item, color_hex, is_done)
         finally:
-            self.list_widget.blockSignals(False)
-            self._suppress_color_save = False
+            self._reapplying_style = False
 
         self.schedule_save()
