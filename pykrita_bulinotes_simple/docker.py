@@ -80,6 +80,7 @@ def _is_doc_alive(doc):          # ← AQUÍ, junto a los otros helpers
         return False
 
 class BuliNotesDocker(DockWidget):
+    #__init__
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Notas chaild")
@@ -88,6 +89,7 @@ class BuliNotesDocker(DockWidget):
         self._loading = False
         self._reapplying_style = False     # evita recursión al reaplicar estilo
         self._annotation_corrupt = False# ← nuevo
+        self._prev_size = None  
         
 
         # --- Guardado diferido (debounce) ---
@@ -404,11 +406,16 @@ class BuliNotesDocker(DockWidget):
         self.content_widget.setVisible(checked)
         self.btn_collapse.setText("▼" if checked else "▶")
 
-        if checked:
+        if not checked:
+            # Guardamos el tamaño actual antes de colapsar
+            self._prev_size = self.widget.size()
+            self.widget.setFixedSize(40, 35)
+        else:
             self.widget.setMinimumSize(0, 0)
             self.widget.setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
-        else:
-            self.widget.setFixedSize(40, 35)
+            # Restauramos el tamaño si lo teníamos guardado
+            if self._prev_size is not None:
+                self.widget.resize(self._prev_size)
 
     def get_color_from_combo(self):
         """Devuelve el QColor seleccionado en el combo (o None)."""
@@ -440,10 +447,18 @@ class BuliNotesDocker(DockWidget):
             return
         color_hex = _normalize_hex(current.data(ROLE_COLOR))
         self.combo_color.blockSignals(True)
-        if color_hex and color_hex in COLORS_BY_HEX:
+        
+        if color_hex is None:
+            self.combo_color.setCurrentText("Sin color")
+        elif color_hex in COLORS_BY_HEX:
             self.combo_color.setCurrentText(COLORS_BY_HEX[color_hex])
         else:
-            self.combo_color.setCurrentText("Sin color")
+            # Color fuera de la paleta: añadirlo dinámicamente
+            label = f"Personalizado ({color_hex})"
+            if self.combo_color.findText(label) < 0:
+                self.combo_color.addItem(label)
+            self.combo_color.setCurrentText(label)
+            
         self.combo_color.blockSignals(False)
 
     # =========================================================================
@@ -544,6 +559,10 @@ class BuliNotesDocker(DockWidget):
         current_item = self.list_widget.currentItem()
         if not current_item:
             return
+
+        text = self.combo_color.currentText()
+        if text.startswith("Personalizado"):
+            return  # Si el usuario no cambió el combo, no tocamos el color
 
         color = self.get_color_from_combo()
         color_hex = color.name().lower() if color else None
