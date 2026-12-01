@@ -25,4 +25,3 @@ dock_factory = DockWidgetFactory(
     BuliNotesDocker
 )
 instance.addDockWidgetFactory(dock_factory)
-instance.addDockWidgetFactory(dock_factory)
