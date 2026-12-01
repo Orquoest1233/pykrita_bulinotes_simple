@@ -44,6 +44,8 @@ COLORS_BY_HEX = {
 DONE_TEXT_ALPHA = 140
 
 
+# === HELPERS DE MÓDULO ===
+
 def _normalize_hex(hex_str):
     """Normaliza un hex de color a minúsculas sin alfa, o None."""
     if not hex_str:
@@ -68,6 +70,14 @@ def _contrast_text_color(bg_color):
     luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
     return QColor("#000000") if luminance > 0.5 else QColor("#ffffff")
 
+def _is_doc_alive(doc):          # ← AQUÍ, junto a los otros helpers
+    """True si el documento aún existe en Krita."""
+    if doc is None:
+        return False
+    try:
+        return doc in Krita.instance().documents()
+    except Exception:
+        return False
 
 class BuliNotesDocker(DockWidget):
     def __init__(self):
@@ -77,6 +87,7 @@ class BuliNotesDocker(DockWidget):
         self._pending_doc = None
         self._loading = False
         self._suppress_color_save = False
+        
 
         # --- Guardado diferido (debounce) ---
         self.save_timer = QTimer()
@@ -235,17 +246,17 @@ class BuliNotesDocker(DockWidget):
         self._perform_save(doc)
 
     def _perform_save(self, doc=None):
-        """Serializa la lista de notas y la guarda en la annotation del doc."""
+        """Serializa y guarda las notas SOLO si el doc sigue vivo."""
         if doc is None:
-            doc = self.current_doc or Krita.instance().activeDocument()
+            return  # no adivines: si no hay destino, no guardes
 
-        if not doc:
+        if not _is_doc_alive(doc):
+            print("[BuliNotes] Doc destino ya cerrado, guardado abortado")
             return
 
         data = []
         for index in range(self.list_widget.count()):
             item = self.list_widget.item(index)
-
             color_hex = _normalize_hex(item.data(ROLE_COLOR))
 
             item_id = item.data(ROLE_ID)
@@ -263,6 +274,10 @@ class BuliNotesDocker(DockWidget):
         try:
             json_bytes = json.dumps(data, ensure_ascii=False).encode("utf-8")
             doc.setAnnotation(ANNOTATION_ID, "Buli Notes Data", json_bytes)
+            try:
+                doc.setModified(True)
+            except Exception:
+                pass
         except Exception as e:
             print(f"[BuliNotes] Error al guardar notas: {e}")
 
@@ -322,14 +337,9 @@ class BuliNotesDocker(DockWidget):
     # Ciclo de vida del docker
     # =========================================================================
     def canvasChanged(self, canvas):
-        """Krita llama a esto cuando cambia el documento activo."""
         # Forzar guardado pendiente en el doc al que pertenece
-        if self.save_timer.isActive():
-            self.save_timer.stop()
-            pending = self._pending_doc
-            self._pending_doc = None
-            self._perform_save(pending)
-
+        self._flush_pending_save()
+        
         new_doc = None
         try:
             if canvas and canvas.view():
@@ -342,13 +352,18 @@ class BuliNotesDocker(DockWidget):
             self.load_data()
 
     def closeEvent(self, event):
-        """Al cerrar el docker, forzamos guardado pendiente."""
-        if self.save_timer.isActive():
-            self.save_timer.stop()
-            pending = self._pending_doc
-            self._pending_doc = None
-            self._perform_save(pending)
+        self._flush_pending_save()
         super().closeEvent(event)
+    
+    def _flush_pending_save(self):
+        """Fuerza el guardado pendiente si hay uno y el doc sigue vivo."""
+        if not self.save_timer.isActive():
+            return
+        self.save_timer.stop()
+        pending = self._pending_doc
+        self._pending_doc = None
+        if pending is not None and _is_doc_alive(pending):
+            self._perform_save(pending)
 
     # =========================================================================
     # Estilo visual de items (color + tachado) - punto único de verdad
